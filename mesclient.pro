@@ -9,24 +9,29 @@ CONFIG += c++17
 #DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
 
 SOURCES += \
+    FuncUtil.cpp \
     SettingConfig.cpp \
     TcpManager.cpp \
     TcpServer.cpp \
     TcpServerPrivate.cpp \
+    TcpWidget.cpp \
     XmlParser.cpp \
     main.cpp \
     mesclient.cpp
 
 HEADERS += \
+    FuncUtil.h \
     SettingConfig.h \
     StructHeader.h \
     TcpManager.h \
     TcpServer.h \
     TcpServerPrivate.h \
+    TcpWidget.h \
     XmlParser.h \
     mesclient.h
 
 FORMS += \
+    TcpWidget.ui \
     mesclient.ui
 
 # Default rules for deployment.

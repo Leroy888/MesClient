@@ -15,67 +15,17 @@
 #include <QRegularExpression>
 #include <QFile>
 #include <QStringLiteral>
-#include "TcpServer.h"
+#include "FuncUtil.h"
+#include "TcpWidget.h"
 #include "TcpManager.h"
 #include "SettingConfig.h"
 
-void MESClient::quickParse(const QString& xmlString, QString& strCfg) {
-    // 使用正则表达式直接提取JSON部分
-    QRegularExpression regex("<string[^>]*>(.*)</string>");
-    QRegularExpressionMatch match = regex.match(xmlString);
-    ui->textEditTcp->append(QStringLiteral("开始解析query返回数据"));
-    if (match.hasMatch()) {
-        QString jsonString = match.captured(1);
-        jsonString.remove("\\");
-        jsonString.remove(jsonString.length() - 3, 1);
-        qDebug()<<"jsonString:"<<jsonString;
-
-        QJsonDocument jsonDoc = QJsonDocument::fromJson(jsonString.toUtf8());
-        if (!jsonDoc.isNull()) {
-            qDebug()<<"start parse json string";
-            QJsonObject jsonObj = jsonDoc.object();
-
-            QString result = jsonObj["Result"].toString();
-            qDebug()<<"result:"<<result;
-            QJsonArray infoArray = jsonObj["Info"].toArray();
-
-            if (!infoArray.isEmpty()) {
-                QString msg = infoArray[0].toObject()["msg"].toString();
-                qDebug() << "Result:" << result;
-                qDebug() << "Full Message:" << msg;
-                QStringList pairs = msg.split(";");
-                for (const QString& pair : pairs) {
-                    if (pair.contains("=")) {
-                        int eqPos = pair.indexOf("=");
-                        QString key = pair.left(eqPos).trimmed();
-                        QString value = pair.mid(eqPos + 1).trimmed();
-                        if(key == "config")
-                            strCfg = value.left(8);
-                        qDebug() << key << "->" << value;
-                    }
-                }
-                qDebug()<<"fuck config="<<strCfg;
-                ui->textEditTcp->append("config=" + strCfg);
-            }
-        }
-        else
-        {
-            ui->textEditTcp->append(QStringLiteral("string数据不是josn格式"));;
-        }
-    }
-    else
-    {
-        ui->textEditTcp->append(QStringLiteral("没有查到匹配的数据"));
-        qDebug()<<"quick parse failed";
-    }
-}
 
 MESClient::MESClient(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::MESClient)
     , curlProcess(new QProcess(this))
     , currentRequestType("")
-    , m_isListening(false)
 {
     ui->setupUi(this);
 
@@ -93,30 +43,13 @@ MESClient::MESClient(QWidget *parent)
 
 
     initUi();
-    initTcpSertver();
 
     setWindowTitle(QStringLiteral("MES通讯客户端 v2.0"));
 }
 
 MESClient::~MESClient()
 {
-    closeServer();
     delete ui;
-}
-
-void MESClient::initTcpSertver()
-{
-    m_pTcpManager = std::make_unique<TcpManager>();
-    connect(m_pTcpManager.get(), &TcpManager::sigConnected, this, &MESClient::onConnected);
-    connect(m_pTcpManager.get(), &TcpManager::sigDisconnected, this, &MESClient::onDisconncted);
-    connect(m_pTcpManager.get(), &TcpManager::sigReadData, this, &MESClient::onClientReadData);
-
-    connect(this, SIGNAL(ServerRecved(qintptr,QTcpSocket*,QByteArray)), this, SLOT(ServerRecvedSlot(qintptr,QTcpSocket*,QByteArray)));
-    connect(this, SIGNAL(readyReadData(qintptr, QTcpSocket*)),this,SLOT(onServerReadData(qintptr,QTcpSocket*)));
-
-    tcp_server_ = new TcpServer(this);
-    connect(tcp_server_, &TcpServer::ClientConnected, this, &MESClient::ClientConnected);//监听
-    connect(tcp_server_, &TcpServer::ClientDisconnected, this, &MESClient::ClientDisconnected);//监听
 }
 
 void MESClient::setupConnections()
@@ -598,14 +531,14 @@ void MESClient::onCurlProcessOutput()
         {
             ui->responseTextEdit->setPlainText(outputStr);
             QString strCfg;
-            quickParse(outputStr, strCfg);
+            FuncUtil::ParseQueryData(outputStr, strCfg);
             if(strCfg.isEmpty())
             {
                 QMessageBox::information(this, QStringLiteral("错误"), QStringLiteral("query数据解析失败"));
             }
             else
             {
-                sendCfgToLaser(strCfg);
+                m_pTcpWidget->SendDataToLaser(ui->querySnLineEdit->text(), strCfg);
             }
         }
         else if (currentRequestType == "add" || currentRequestType == "test_add")
@@ -706,115 +639,11 @@ void MESClient::on_pushButton_clicked()
     QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("已清除所有输入框内容"));
 }
 
-void MESClient::on_rdBtnServer_clicked()
-{
-    ui->stackedWidget->setCurrentIndex(0);
-}
-
-
-void MESClient::on_rdBtnClient_clicked()
-{
-    ui->stackedWidget->setCurrentIndex(1);
-}
-
-
-void MESClient::on_btnStart_clicked()
-{
-    if(!tcp_server_->listen(QHostAddress::Any, ui->lineEdit_SeverPort->text().toInt())) {
-        qDebug()<<tcp_server_->errorString();    //错误信息
-        ui->textEditTcp->append("Start listen failed");
-        return;
-    }
-    m_isListening = true;
-    qDebug()<<"listening";    //错误信息
-    //ui->textEditTcp->setPlainText("Start listening");
-    ui->textEditTcp->append("Start listening");
-    ui->btnStart->setVisible(false);
-    ui->btnDisConnect->setVisible(true);
-}
-
-
-void MESClient::on_btnDisConnect_clicked()
-{
-    closeServer();
-    ui->btnStart->setVisible(true);
-    ui->btnDisConnect->setVisible(false);
-}
-
-
-void MESClient::on_btnConnect_clicked()
-{
-    m_pTcpManager->ConnectToHost(ui->lineEdit_clientIP->text(), ui->lineEdit_ClientPort->text().toInt());
-}
-
-
-void MESClient::on_btnDisContServer_clicked()
-{
-    m_pTcpManager->DisconnectFromHost();
-}
-
-
-void MESClient::on_btnSeverSend_clicked()
-{
-    if(m_socketMap.empty())
-        return;
-    qint64 bytesWritten = m_socketMap.begin().value()->write(ui->lineEdit_ServerData->text().toUtf8());
-    if(-1 == bytesWritten)
-    {
-        ui->textEditTcp->append(QStringLiteral("给客户端发送数据失败，结果：") + QString::number(bytesWritten));
-        return;
-    }
-    if (!m_socketMap.begin().value()->waitForBytesWritten(5000)) { // 5秒超时
-        ui->textEditTcp->append(QStringLiteral("给客户端发送数据超时"));
-        return;
-    }
-    ui->textEditTcp->append(QStringLiteral("给客户端发送数据完成，结果：") + QString::number(bytesWritten));
-}
-
-
-void MESClient::on_btnClientSend_clicked()
-{
-    m_pTcpManager->SendCommand(ui->lineEditClientData->text());
-}
-
-void MESClient::onConnected()
-{
-    ui->textEditTcp->append(QStringLiteral("连接成功"));
-    ui->btnConnect->setVisible(false);
-    ui->btnDisContServer->setVisible(true);
-}
-
-void MESClient::onDisconncted()
-{
-    ui->textEditTcp->append(QStringLiteral("断开连接"));
-    ui->btnConnect->setVisible(true);
-    ui->btnDisContServer->setVisible(false);
-}
-
-void MESClient::onClientReadData(QString strData)
-{
-    ui->textEditTcp->append(QStringLiteral("收到服务端返回的数据：") + strData);
-}
-
-void MESClient::onServerReadData(qintptr handle, QTcpSocket *socket)
-{
-    QByteArray byteArray = socket->readAll();
-
-    ui->textEditTcp->append(QStringLiteral("收到客户端返回的数据11：") + byteArray);
-}
-
-void MESClient::ServerRecvedSlot(qintptr handle, QTcpSocket *socket, const QByteArray &data)
-{
-    // Q_UNUSED(handle);
-    // //   qDebug()<<"fuck address = "<<socket->peerAddress().toString()<<socket->peerPort()<<data;
-    // QString send_data = QString("%1 %2").
-    //                     arg(socket->peerAddress().toString()).
-    //                     arg(socket->peerPort());
-    // ui->textEditTcp->append(QStringLiteral("收到客户端返回的数据") + send_data);
-}
-
 void MESClient::initUi()
 {
+    m_pTcpWidget = new TcpWidget;
+    ui->vLayoutTcp->addWidget(m_pTcpWidget);
+
     StMesParams mesParams = SettingConfig::GetInstance().GetMesParams();
     ui->queryAppComboBox->setCurrentText(mesParams.strApp);
     ui->queryLineLineEdit->setText(mesParams.strLine);
@@ -840,55 +669,6 @@ void MESClient::initUi()
     ui->stageCheckBox->setChecked(mesParams.STAGE);
     ui->checkcompCheckBox->setChecked(mesParams.checkcomp);
     ui->compilerCheckBox->setChecked(mesParams.compiler);
-
-    ui->btnDisConnect->setVisible(false);
-    ui->btnDisContServer->setVisible(false);
-}
-
-
-void MESClient::ClientConnected(qintptr handle, QTcpSocket* socket)
-{
-    ui->textEditTcp->append(QStringLiteral("客户端已连接"));
-    m_socketMap.insert(handle, socket);
-    connect(socket, &QTcpSocket::readyRead,[=]() {
-        emit readyReadData(handle, socket);
-    });
-}
-
-void MESClient::ClientDisconnected(qintptr handle)
-{
-    ui->textEditTcp->append(QStringLiteral("客户端断开连接"));
-    if(!m_isListening)
-        return;
-
-    if(m_socketMap.contains(handle))
-    {
-        QAbstractSocket::SocketState state = m_socketMap.value(handle)->state();
-
-        if( state != QAbstractSocket::UnconnectedState)
-        {
-            m_socketMap.value(handle)->disconnectFromHost();
-        }
-
-        m_socketMap.remove(handle);
-    }
-}
-
-void MESClient::closeServer()
-{
-    m_isListening = false;
-    if(!m_socketMap.isEmpty())
-    {
-        for(const auto socket : std::as_const(m_socketMap))
-        {
-            //  socket->disconnectFromHost();
-            qDebug()<<"socket disconnect from host";
-            if(socket->state() != QAbstractSocket::UnconnectedState)
-                socket->abort();
-        }
-    }
-    tcp_server_->close();
-      m_socketMap.clear();
 }
 
 bool MESClient::parseAddData(const QString &strData)
@@ -901,76 +681,6 @@ bool MESClient::parseAddData(const QString &strData)
     QString strRes = jObj.value("").toString();
 
     return "OK" == strRes;
-}
-
-void MESClient::sendCfgToLaser(const QString &strCfg)
-{
-    ui->textEditTcp->append(QStringLiteral("发送镭雕数据"));
-    if(m_socketMap.isEmpty())
-        return;
-    QString strData = QString("E3_ChangeText SN " + ui->querySnLineEdit->text()) + "\r\n"
-                      + QString("E3_ChangeText CFG " + strCfg) + "\r\n";
-
-    m_socketMap.begin().value()->write(strData.toUtf8());
-    ui->textEditTcp->append(strData);
-}
-
-bool MESClient::parseQueryData(const QString &strData, QString &strCfg)
-{
-    QJsonParseError jError;
-    QJsonDocument jDoc = QJsonDocument::fromJson(strData.toUtf8(), &jError);
-    if(jError.error != QJsonParseError::NoError)
-        return false;
-    QJsonObject jObj = jDoc.object();
-    QJsonArray jArray = jObj.value("Info").toArray();
-    if(jArray.isEmpty())
-        return false;
-    QJsonObject jInfoObj = jArray.at(0).toObject();
-    QString strKey = "checkrouting";
-    if(!ui->lineEdit_queryKey->text().isEmpty())
-        strKey = ui->lineEdit_queryKey->text();
-    QString strRes = jInfoObj.value(strKey).toString();
-    if("OK" != strRes)
-        return false;
-    strCfg = jInfoObj.value("config").toString();
-
-    return true;
-}
-
-bool MESClient::parseXmlData(const QString &strData, const QString &strKey, QString &strValue)
-{
-    QString strDD = "checkrouting=";
-    int index = strData.indexOf("checkrouting=");
-    QString strRes = strData.mid(index + strDD.length(), 2);
-    ui->textEditTcp->append("##############################################");
-    ui->textEditTcp->append(QStringLiteral("查找 checkrouting=") + strRes + " ,index=" + QString::number(index));
-    qDebug()<<QStringLiteral("查找 checkrouting=") + strRes + " ,index=" + QString::number(index);
-    if("OK" != strRes)
-    {
-        qDebug()<<"XXX";
-      //  QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral(""));
-        return false;
-    }
-    strDD = "config=";
-    index = strData.indexOf("config=");
-    QString strCfg = strData.mid(index + strDD.length(), 8);
-    ui->textEditTcp->append(QStringLiteral("查找 config=") + strCfg + " ,index=" + QString::number(index));
-    qDebug()<<QStringLiteral("find config=") + strCfg + " ,index=" + QString::number(index);
-    strValue = strCfg;
-    return true;
-}
-
-void MESClient::on_btnFind_clicked()
-{
-
-}
-
-void MESClient::on_btnParseSend_clicked()
-{
-    QString strCfg;
-
-    quickParse(ui->textEditTcp->toPlainText(), strCfg);
-    sendCfgToLaser(strCfg);
 }
 
 void MESClient::on_btnSave_clicked()

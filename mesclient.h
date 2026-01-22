@@ -7,6 +7,7 @@
 
 class TcpServer;
 class TcpManager;
+class TcpWidget;
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MESClient; }
@@ -41,40 +42,10 @@ private slots:
     // 工具按钮
     void on_pushButton_clicked();
 
-    void ClientConnected(qintptr handle, QTcpSocket *socket);
-    void ClientDisconnected(qintptr handle);
-
-    void on_rdBtnServer_clicked();
-
-    void on_rdBtnClient_clicked();
-
-    void on_btnStart_clicked();
-
-    void on_btnDisConnect_clicked();
-
-    void on_btnConnect_clicked();
-
-    void on_btnDisContServer_clicked();
-
-    void on_btnSeverSend_clicked();
-
-    void on_btnClientSend_clicked();
-
-    void onConnected();
-    void onDisconncted();
-    void onClientReadData(QString strData);
-    void onServerReadData(qintptr handle, QTcpSocket *socket);
-    void ServerRecvedSlot(qintptr handle, QTcpSocket *socket, const QByteArray &data);
-    void on_btnFind_clicked();
-
-    void on_btnParseSend_clicked();
-
-
     void on_btnSave_clicked();
 
 private:
     void initUi();
-    void initTcpSertver();
     void setupConnections();
     void loadSettings();
     void applyDefaultSettings();
@@ -91,9 +62,7 @@ private:
     void logSuccess(const QString &message);
 
     QString formatJsonForUrl(const QString &jsonData);
-    void closeServer();
 
-    bool parseQueryData(const QString& strData, QString& strCfg);
     bool parseAddData(const QString& strData);
     void sendCfgToLaser(const QString& strCfg);
     void parseXmlJsonString(const QString& strData);
@@ -107,12 +76,7 @@ private:
     QProcess *curlProcess;
     QString currentRequestType; // 记录当前请求类型
 
-    TcpServer *tcp_server_;
-    QMap<int,QTcpSocket*> m_socketMap;
-    std::unique_ptr<TcpManager> m_pTcpManager;
-    bool m_isListening;
-    bool parseXmlData(const QString &strData, const QString &strKey, QString &strValue);
-    void quickParse(const QString &xmlString, QString &strCfg);
+    TcpWidget* m_pTcpWidget;
 };
 
 #endif // MESCLIENT_H
